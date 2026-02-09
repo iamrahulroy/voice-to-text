@@ -13,14 +13,25 @@ pub fn run() {
         .setup(|app| {
             let app_handle = app.handle().clone();
             std::thread::spawn(move || {
-                use rdev::{listen, Event, EventType, Key};
-                if let Err(error) = listen(move |event: Event| {
-                    if let EventType::KeyPress(Key::MetaRight) = event.event_type {
-                        println!("Right Command Key Pressed");
+                use device_query::{DeviceQuery, DeviceState, Keycode};
+                let device_state = DeviceState::new();
+                let mut last_processed = false;
+
+                loop {
+                    let keys: Vec<Keycode> = device_state.get_keys();
+                    // Check for Right Command key
+                    let pressed = keys.contains(&Keycode::RCommand);
+
+                    if pressed && !last_processed {
+                        println!("Command Key Pressed");
                         let _ = app_handle.emit("toggle-recording", ());
+                        last_processed = true;
+                    } else if !pressed {
+                        last_processed = false;
                     }
-                }) {
-                    println!("Error: {:?}", error)
+
+                    // Poll interval to avoid high CPU usage
+                    std::thread::sleep(std::time::Duration::from_millis(100));
                 }
             });
             Ok(())

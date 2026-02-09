@@ -18,6 +18,7 @@ function App() {
   const [name, setName] = useState("");
   const [isRecording, setIsRecording] = useState(false);
   const [audioUrl, setAudioUrl] = useState<string | null>(null);
+  const [playbackError, setPlaybackError] = useState<string | null>(null);
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const chunksRef = useRef<Blob[]>([]);
 
@@ -63,7 +64,19 @@ function App() {
   const startRecording = async () => {
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      const mediaRecorder = new MediaRecorder(stream);
+
+      // Determine supported MIME type
+      let mimeType = "";
+      if (MediaRecorder.isTypeSupported("audio/mp4")) {
+        mimeType = "audio/mp4"; // Safari/WebKit preferred
+      } else if (MediaRecorder.isTypeSupported("audio/webm;codecs=opus")) {
+        mimeType = "audio/webm;codecs=opus";
+      } else {
+        mimeType = "audio/webm";
+      }
+      console.log("Using MIME type:", mimeType);
+
+      const mediaRecorder = new MediaRecorder(stream, { mimeType });
       mediaRecorderRef.current = mediaRecorder;
       chunksRef.current = [];
 
@@ -74,9 +87,18 @@ function App() {
       };
 
       mediaRecorder.onstop = () => {
-        const blob = new Blob(chunksRef.current, { type: "audio/webm" });
+        const blob = new Blob(chunksRef.current, { type: mimeType });
+        console.log("Blob Created. Size:", blob.size, "Type:", blob.type);
+
+        if (blob.size === 0) {
+          console.error("Recording failed: Blob is empty");
+          return;
+        }
+
         const url = URL.createObjectURL(blob);
+        console.log("Recording stopped, audio URL created:", url);
         setAudioUrl(url);
+        setPlaybackError(null);
 
         // Stop all tracks to release microphone
         stream.getTracks().forEach(track => track.stop());
@@ -86,6 +108,7 @@ function App() {
       setIsRecording(true);
     } catch (err) {
       console.error("Error accessing microphone:", err);
+      setPlaybackError("Could not access microphone: " + String(err));
     }
   };
 
@@ -120,7 +143,23 @@ function App() {
           </div>
 
           {audioUrl && !isRecording && (
-            <audio controls src={audioUrl} className="w-full mt-4" />
+            <div className="w-full mt-4">
+              {playbackError && (
+                <div className="text-red-500 text-sm mb-2">
+                  Playback Error: {playbackError}
+                </div>
+              )}
+              <audio
+                controls
+                src={audioUrl}
+                className="w-full"
+                onError={(e) => {
+                  const error = e.currentTarget.error;
+                  console.error("Audio playback error detailed:", error);
+                  setPlaybackError(error ? `Code ${error.code}: ${error.message}` : "Unknown error");
+                }}
+              />
+            </div>
           )}
 
         </CardContent>
